@@ -60,12 +60,15 @@
 
 
         .container {
-            padding: 2rem;
+            /* Fluid safe-area padding: most TVs overscan-crop a few percent of
+               the edges, so keep content clear of that band on big screens
+               while staying compact on phones. */
+            padding: clamp(1rem, 3vh, 3rem) clamp(1rem, 3vw, 4rem);
             width: 95%;
-            max-width: 1200px;
+            max-width: 1600px;
             margin: 0 auto;
             display: grid;
-            gap: 2rem;
+            gap: clamp(1.2rem, 2.5vh, 3rem);
             grid-template-rows: auto 1fr auto;
             min-height: 100vh;
             z-index: 1;
@@ -74,16 +77,16 @@
 
         .track-info {
             background: rgba(255, 255, 255, 0.93);
-            padding: 2rem;
+            padding: clamp(1.2rem, 2.5vw, 3rem);
             border-radius: 24px;
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
             text-align: center;
-            margin-bottom: 2rem;
+            margin-bottom: 0;
         }
 
         .cover-art {
-            width: 300px;
-            height: 300px;
+            width: clamp(180px, 22vw, 420px);
+            height: clamp(180px, 22vw, 420px);
             margin: 0 auto 1rem;
             border-radius: 24px;
             overflow: hidden;
@@ -98,7 +101,7 @@
 
         .track-text {
             margin: 0.5rem 0;
-            font-size: 1.5em;
+            font-size: clamp(1.2em, 2.2vw, 2.2em);
             color: var(--black);
             font-family: 'Montserrat', 'Arial', sans-serif;
             font-weight: 600;
@@ -106,7 +109,7 @@
         }
 
         .track-name {
-            font-size: 2.2em;
+            font-size: clamp(1.6em, 3.2vw, 3.4em);
             font-weight: bold;
             color: var(--gold);
             text-shadow: 0 2px 12px #FFD70044;
@@ -114,14 +117,14 @@
 
         .players-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin: 2rem 0;
+            grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+            gap: clamp(1rem, 2vw, 2rem);
+            margin: 0;
         }
 
         .player-card {
             background: rgba(255, 255, 255, 0.93);
-            padding: 2rem 1.5rem;
+            padding: clamp(1.2rem, 2.2vw, 2.5rem) clamp(1rem, 1.6vw, 1.8rem);
             border-radius: 24px;
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
             text-align: center;
@@ -131,15 +134,16 @@
         }
 
         .player-name {
-            font-size: 1.5em;
+            font-size: clamp(1.1em, 1.8vw, 2em);
             font-weight: bold;
             margin-bottom: 0.5rem;
             color: var(--spotify-green);
             letter-spacing: 0.03em;
+            overflow-wrap: break-word;
         }
 
         .player-score {
-            font-size: 2em;
+            font-size: clamp(1.6em, 2.8vw, 3em);
             color: var(--gold);
             font-weight: 900;
             text-shadow: 0 2px 8px #FFD70044;
@@ -184,25 +188,184 @@
         /* Mute overlay styling */
         #muteOverlay {
             position: fixed;
-            top: 2rem;
-            right: 2rem;
+            top: clamp(1rem, 2.5vh, 2rem);
+            right: clamp(1rem, 2.5vw, 2rem);
             z-index: 9999;
             background: rgba(0, 0, 0, 0.7);
             color: #fff;
             border-radius: 50%;
-            width: 48px;
-            height: 48px;
+            width: clamp(40px, 4vw, 56px);
+            height: clamp(40px, 4vw, 56px);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 2rem;
+            font-size: clamp(1.5rem, 2.5vw, 2.2rem);
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
             pointer-events: none;
+        }
+
+        .connection-status {
+            position: fixed;
+            top: clamp(1rem, 2.5vh, 2rem);
+            left: clamp(1rem, 2.5vw, 2rem);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+            font-size: clamp(0.85em, 1.1vw, 1.2em);
+            font-weight: 600;
+            color: #fff;
+            background: rgba(0, 0, 0, 0.55);
+            padding: 0.5em 1em;
+            border-radius: 30px;
+        }
+
+        .connection-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #dc3545;
+            box-shadow: 0 0 6px rgba(220, 53, 69, 0.6);
+            transition: background 0.2s, box-shadow 0.2s;
+            flex: none;
+        }
+
+        .connection-status.connected .connection-dot {
+            background: #1db954;
+            box-shadow: 0 0 6px rgba(29, 185, 84, 0.6);
+        }
+
+        /* Full-screen banner shown while the game is paused mid-round.
+           Overview is a display-only dashboard - starting/pausing/stopping
+           the game happens only from the admin's controll.html panel. */
+        #pausedBanner {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 9997;
+            text-align: center;
+            padding: 0.6em 1em;
+            font-size: clamp(1.1em, 2.4vw, 2em);
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #191414;
+            background: linear-gradient(90deg, #FFD700, #ffc107);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            transition: transform 0.3s ease, opacity 0.3s ease;
+        }
+
+        #pausedBanner.hidden {
+            transform: translateY(-100%);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Join QR overlay - shown while waiting for the host to start the game */
+        #qrOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9998;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1.5rem;
+            background: rgba(25, 20, 20, 0.92);
+            backdrop-filter: blur(4px);
+            text-align: center;
+            transition: opacity 0.4s ease;
+        }
+
+        #qrOverlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #qrOverlay .qr-title {
+            font-size: clamp(1.6em, 3.5vw, 3.2em);
+            font-weight: 800;
+            color: var(--white);
+            letter-spacing: 0.02em;
+        }
+
+        #qrOverlay img {
+            width: min(420px, 40vw, 60vh);
+            height: min(420px, 40vw, 60vh);
+            border-radius: 20px;
+            background: #fff;
+            padding: 1rem;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+
+        #qrOverlay .qr-hint {
+            font-size: clamp(0.9em, 1.6vw, 1.4em);
+            color: #ddd;
+            max-width: 80vw;
+            word-break: break-all;
+        }
+
+        /* Smart TV / large-screen tuning: viewed from across a room, so push
+           card and text sizes further than the vw-based clamp()s alone would
+           give on a merely "wide" desktop monitor. */
+        @media (min-width: 1600px) {
+            .container {
+                max-width: 2200px;
+                gap: 3.5rem;
+            }
+
+            .track-name {
+                font-size: 3.8em;
+            }
+
+            .track-text {
+                font-size: 2.4em;
+            }
+
+            .player-name {
+                font-size: 2.1em;
+            }
+
+            .player-score {
+                font-size: 3.2em;
+            }
+
+            .connection-status {
+                font-size: 1.3em;
+            }
+        }
+
+        @media (min-width: 2400px) {
+            .track-name {
+                font-size: 4.6em;
+            }
+
+            .player-score {
+                font-size: 3.8em;
+            }
+
+            .cover-art {
+                width: 460px;
+                height: 460px;
+            }
         }
     </style>
 </head>
 
 <body>
+    <div class="connection-status" id="connectionStatus">
+        <span class="connection-dot"></span>
+        <span id="connectionStatusText">Connecting…</span>
+    </div>
+
+    <div id="qrOverlay">
+        <div class="qr-title">Scan to join</div>
+        <img id="qrImage" src="" alt="QR code with player login">
+        <div class="qr-hint" id="qrHint">Loading…</div>
+    </div>
+
+    <div id="pausedBanner" class="hidden">⏸ Game Paused</div>
+
     <div class="container">
         <div class="track-info">
             <div class="cover-art">
@@ -238,7 +401,94 @@
     </div>
 
     <script>
-        const ws = new WebSocket(`wss://${window.location.hostname}/`);
+        // --- Player-join QR code, hidden once the game starts ---
+        const qrOverlay = document.getElementById('qrOverlay');
+        let qrLoaded = false;
+
+        function loadPlayerQr() {
+            if (qrLoaded) return;
+            fetch('/player-qr')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('qrImage').src = data.dataUrl;
+                    document.getElementById('qrHint').textContent = data.url;
+                    qrLoaded = true;
+                })
+                .catch(error => console.error('Error loading player QR code:', error));
+        }
+
+        function setQrVisible(visible) {
+            qrOverlay.classList.toggle('hidden', !visible);
+        }
+
+        // Overview is display-only: it shows whatever state the admin's
+        // controll.html panel puts the game into, but has no controls of
+        // its own to change it.
+        const pausedBanner = document.getElementById('pausedBanner');
+
+        function renderPausedBanner(gameRunning, gamePaused) {
+            pausedBanner.classList.toggle('hidden', !(gameRunning && gamePaused));
+        }
+
+        // --- WebSocket connection with health-check + auto-reconnect ---
+        // Previously this opened a socket once and never recovered if it dropped,
+        // so the overview screen could silently go stale. The server broadcasts a
+        // 'status-update' every 5s; if none arrives for a while we treat the
+        // connection as dead and reconnect (same pattern used on the buzzer page).
+        let ws;
+        let healthTimeout;
+        let reconnectTimer;
+        const connectionStatus = document.getElementById('connectionStatus');
+        const connectionStatusText = document.getElementById('connectionStatusText');
+
+        function setConnected(isConnected) {
+            connectionStatus.classList.toggle('connected', isConnected);
+            connectionStatusText.textContent = isConnected ? 'Live' : 'Reconnecting…';
+        }
+
+        function connectWebSocket() {
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+            ws = new WebSocket(`${wsProtocol}://${window.location.host}/`);
+
+            ws.onopen = function () {
+                setConnected(true);
+                loadPlayerQr();
+            };
+
+            ws.onclose = function () {
+                setConnected(false);
+                clearTimeout(healthTimeout);
+                reconnectTimer = setTimeout(connectWebSocket, 2000);
+            };
+
+            ws.onerror = function () {
+                ws.close();
+            };
+
+            attachMessageHandler(ws);
+        }
+
+        // Same rationale as the buzzer page: iOS Safari suspends timers and
+        // can silently drop the socket while the dashboard tab is backgrounded
+        // (e.g. someone switches away from the browser on the TV/laptop
+        // running this). Force a fresh connection as soon as it's visible
+        // again, rather than waiting for the 12s health-timeout watchdog —
+        // which may itself have been frozen the whole time it was hidden.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            clearTimeout(reconnectTimer);
+            if (ws) { try { ws.close(); } catch (e) {} }
+            connectWebSocket();
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (!event.persisted) return;
+            // Restored from the back/forward cache — the old WebSocket object
+            // is stale even though the page never fully reloaded.
+            clearTimeout(reconnectTimer);
+            if (ws) { try { ws.close(); } catch (e) {} }
+            connectWebSocket();
+        });
 
         // Sound effects manager
         const sounds = {
@@ -293,16 +543,64 @@
             });
         }
 
-        ws.onmessage = function (event) {
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str == null ? '' : String(str);
+            return div.innerHTML;
+        }
+
+        function applyTrackInfo(trackInfo) {
+            if (!trackInfo) return;
+            // The overview screen always shows the real song/artist, even
+            // before the round ends - it uses the unredacted actual* fields
+            // rather than the trackName/artistName the buzzer page hides.
+            document.getElementById('albumCover').src = trackInfo.actualAlbumCoverUrl || trackInfo.albumCoverUrl;
+            document.getElementById('trackName').textContent = trackInfo.actualTrackName || trackInfo.trackName;
+            document.getElementById('artistName').textContent = trackInfo.actualArtistName || trackInfo.artistName;
+        }
+
+        function attachMessageHandler(socket) {
+            socket.onmessage = function (event) {
             const data = JSON.parse(event.data);
 
-            if (data.type === 'players-updated') {
+            if (data.type === 'status-update') {
+                setConnected(true);
+                clearTimeout(healthTimeout);
+                healthTimeout = setTimeout(() => {
+                    setConnected(false);
+                    socket.close();
+                }, 12000);
+
+                updatePlayers(data.players);
+                setQrVisible(!data.gameRunning);
+                renderPausedBanner(data.gameRunning, data.gamePaused);
+                // Self-heal the track display from the heartbeat itself, so a
+                // client that connected/reconnected mid-round (and so missed
+                // the one-off new-song/track-revealed event) is never stuck
+                // showing a stale song name for more than one heartbeat tick.
+                if (data.currentTrack) applyTrackInfo(data.currentTrack);
+            }
+            else if (data.type === 'start-game') {
+                setQrVisible(false);
+                renderPausedBanner(true, false);
+            }
+            else if (data.type === 'game-stopped' || data.type === 'game-reset') {
+                setQrVisible(true);
+                renderPausedBanner(false, false);
+            }
+            else if (data.type === 'game-paused') {
+                renderPausedBanner(true, true);
+                if (data.players) updatePlayers(data.players);
+            }
+            else if (data.type === 'game-resumed') {
+                renderPausedBanner(true, false);
+                if (data.players) updatePlayers(data.players);
+            }
+            else if (data.type === 'players-updated') {
                 updatePlayers(data.players);
             }
             else if (data.type === 'new-song' && data.trackInfo) {
-                document.getElementById('albumCover').src = data.trackInfo.albumCoverUrl;
-                document.getElementById('trackName').textContent = data.trackInfo.trackName;
-                document.getElementById('artistName').textContent = data.trackInfo.artistName;
+                applyTrackInfo(data.trackInfo);
 
                 // Reset all player cards
                 document.querySelectorAll('.player-card').forEach(card => {
@@ -323,11 +621,7 @@
                     playerCard.classList.remove('pressed');
                     playerCard.classList.add('right');
                 }
-                if (data.trackInfo) {
-                    document.getElementById('albumCover').src = data.trackInfo.albumCoverUrl;
-                    document.getElementById('trackName').textContent = data.trackInfo.trackName;
-                    document.getElementById('artistName').textContent = data.trackInfo.artistName;
-                }
+                applyTrackInfo(data.trackInfo);
             }
             else if (data.songGuessed === false) {
                 const playerCard = document.getElementById(`player-${data.buzzer}`);
@@ -341,16 +635,17 @@
                 window.location.href = '/winner.html';
             }
             else if (data.type === 'track-revealed' && data.trackInfo) {
-                document.getElementById('albumCover').src = data.trackInfo.albumCoverUrl;
-                document.getElementById('trackName').textContent = data.trackInfo.trackName;
-                document.getElementById('artistName').textContent = data.trackInfo.artistName;
+                applyTrackInfo(data.trackInfo);
 
                 // Disable all player cards
                 document.querySelectorAll('.player-card').forEach(card => {
                     card.classList.add('disabled');
                 });
             }
-        };
+            };
+        }
+
+        connectWebSocket();
 
     </script>
 

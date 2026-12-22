@@ -4,10 +4,10 @@ cover.jpeg
 
 # Ignore Node.js files
 /node_modules/
-/package-lock.json
-/package.json
 *.ini
-public/buzzer2.html
+# Runtime-generated per-player buzzer pages (see generateBuzzerHtml in
+# app.js) - not the hand-authored buzzer-template.html they're built from.
+public/buzzer[0-9]*.html
 .cache
 public/spotify-icon.png
 *.mp3

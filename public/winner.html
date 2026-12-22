@@ -466,6 +466,7 @@
             fetch('/get-top3')
                 .then(response => response.json())
                 .then(data => {
+                    console.log('Top 3 data:', data);
                     if (data.top3 && data.top3.length > 0) {
                         for (let i = 0; i < 3; i++) {
                             avatars[i].name = data.top3[i].name || avatars[i].name;
@@ -506,15 +507,15 @@
                 place3.style.transform = "translateY(0) scale(1)";
                 place3.style.filter = "blur(0)";
                 // 2nd place (left)
-                place2.innerHTML = createAvatarHTML(top3[0].avatar, fallbackEmojis[0]) +
-                    `<div class="winner-name">${top3[0].name}</div>`;
+                place2.innerHTML = createAvatarHTML(top3[1].avatar, fallbackEmojis[0]) +
+                    `<div class="winner-name">${top3[1].name}</div>`;
                 setTimeout(() => {
                     place2.style.opacity = 1;
                     place2.style.transform = "translateY(0) scale(1)";
                     place2.style.filter = "blur(0)";
                     // 1st place (middle)
-                    place1.innerHTML = createAvatarHTML(top3[1].avatar, fallbackEmojis[1]) +
-                        `<div class="winner-name">${top3[1].name}</div>`;
+                    place1.innerHTML = createAvatarHTML(top3[0].avatar, fallbackEmojis[1]) +
+                        `<div class="winner-name">${top3[0].name}</div>`;
                     setTimeout(() => {
                         place1.style.opacity = 1;
                         place1.style.transform = "scale(1.12)";
@@ -583,7 +584,7 @@
 
         setTimeout(() => {
             cheerSound.play().catch(() => { });
-        }, 4000); 
+        }, 4000);
 
         setTimeout(() => {
             sansSound.play().catch(() => { });

@@ -29,7 +29,8 @@
         }
 
         #spotifyLoginButton,
-        #logoutButton {
+        #logoutButton,
+        #singalongLink {
             width: auto;
             display: inline-block;
             font-size: 1em;
@@ -167,6 +168,139 @@
             background: #159c3a;
         }
 
+        .game-status-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.8rem;
+            padding: 0.9em 1.1em;
+            border-radius: 14px;
+            background: rgba(25, 20, 20, 0.06);
+            font-weight: 700;
+        }
+
+        /* Current song / who-buzzed status card - kept in sync from every
+           relevant WebSocket event plus the 5s heartbeat (status-update), so
+           it self-heals even if a one-off event was missed on reconnect. */
+        .song-status-card {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            padding: 0.9em 1.1em;
+            border-radius: 14px;
+            background: rgba(29, 185, 84, 0.08);
+            border: 1.5px solid rgba(29, 185, 84, 0.25);
+        }
+
+        .song-status-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 0.8rem;
+            font-size: 1em;
+        }
+
+        .song-status-row .label {
+            font-weight: 600;
+            color: #555;
+            flex: none;
+        }
+
+        .song-status-row .value {
+            font-weight: 700;
+            color: #191414;
+            text-align: right;
+            overflow-wrap: anywhere;
+        }
+
+        .song-status-row .value.buzzed {
+            color: #ff9800;
+        }
+
+        .song-status-row .value.correct {
+            color: #1db954;
+        }
+
+        .song-status-row .value.wrong {
+            color: #dc3545;
+        }
+
+        .game-status-bar .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #6c757d;
+            display: inline-block;
+            margin-right: 0.6em;
+            box-shadow: 0 0 6px rgba(108, 117, 125, 0.6);
+        }
+
+        .game-status-bar.running .status-dot {
+            background: #1db954;
+            box-shadow: 0 0 6px rgba(29, 185, 84, 0.6);
+        }
+
+        .game-status-bar.paused .status-dot {
+            background: #ffc107;
+            box-shadow: 0 0 6px rgba(255, 193, 7, 0.6);
+        }
+
+        .game-controls-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.8rem;
+        }
+
+        .game-controls-group button {
+            font-size: 1.05em;
+            padding: 0.8em 0.5em;
+            border-radius: 12px;
+            border: none;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            transition: background 0.2s, opacity 0.2s;
+            cursor: pointer;
+            color: #fff;
+        }
+
+        .game-controls-group button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        #startGameButton {
+            background: #1db954;
+        }
+
+        #startGameButton:hover:not(:disabled) {
+            background: #159c3a;
+        }
+
+        #pauseGameButton {
+            background: #ffc107;
+            color: #222;
+        }
+
+        #pauseGameButton:hover:not(:disabled) {
+            background: #e0a800;
+        }
+
+        #resumeGameButton {
+            background: #17a2b8;
+        }
+
+        #resumeGameButton:hover:not(:disabled) {
+            background: #128a9c;
+        }
+
+        #stopGameButton {
+            background: #6c757d;
+        }
+
+        #stopGameButton:hover:not(:disabled) {
+            background: #565e64;
+        }
+
         @media (max-width: 600px) {
             .control-container {
                 max-width: 98vw;
@@ -177,6 +311,17 @@
             .button-group {
                 grid-template-columns: 1fr;
                 gap: 0.8rem;
+            }
+
+            .game-controls-group {
+                grid-template-columns: 1fr 1fr;
+                gap: 0.6rem;
+            }
+
+            .game-status-bar {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.6rem;
             }
 
             .score-control {
@@ -203,10 +348,38 @@
 <body>
     <div class="top-buttons-container">
         <a href="/spotify-login" id="spotifyLoginButton">Spotify Login</a>
+        <a href="#" id="singalongLink" style="background:#6c757d;color:#fff;text-align:center;">Sing-Along Game</a>
         <button id="logoutButton">Logout</button>
     </div>
+    <script>
+        // The sing-along game is a separate deployment (see EDDS2/singalong)
+        // reachable on port 8765 of this same host - not a page in this app.
+        document.getElementById('singalongLink').href = `${location.protocol}//${location.hostname}:8765/login.html`;
+    </script>
 
     <div class="control-container">
+        <div class="game-status-bar" id="gameStatusBar">
+            <span><span class="status-dot"></span><span id="gameStatusText">Loading…</span></span>
+        </div>
+
+        <div class="song-status-card">
+            <div class="song-status-row">
+                <span class="label">Song:</span>
+                <span class="value" id="ctrlSongName">—</span>
+            </div>
+            <div class="song-status-row">
+                <span class="label">Buzzed:</span>
+                <span class="value" id="ctrlBuzzedBy">—</span>
+            </div>
+        </div>
+
+        <div class="game-controls-group">
+            <button id="startGameButton">▶ Start</button>
+            <button id="pauseGameButton">⏸ Pause</button>
+            <button id="resumeGameButton">⏵ Resume</button>
+            <button id="stopGameButton">■ Stop</button>
+        </div>
+
         <div class="button-group">
             <button id="nextButton">Weiter</button>
             <button id="rightButton">Richtig</button>
@@ -228,6 +401,198 @@
     </div>
 
     <script>
+        // --- Game state controls (start/pause/resume/stop) ---
+        const gameStatusBar = document.getElementById('gameStatusBar');
+        const gameStatusText = document.getElementById('gameStatusText');
+        const startGameButton = document.getElementById('startGameButton');
+        const pauseGameButton = document.getElementById('pauseGameButton');
+        const resumeGameButton = document.getElementById('resumeGameButton');
+        const stopGameButton = document.getElementById('stopGameButton');
+
+        function renderGameStatus(gameRunning, gamePaused) {
+            gameStatusBar.classList.remove('running', 'paused');
+            if (gameRunning && gamePaused) {
+                gameStatusBar.classList.add('paused');
+                gameStatusText.textContent = 'Paused';
+            } else if (gameRunning) {
+                gameStatusBar.classList.add('running');
+                gameStatusText.textContent = 'Running';
+            } else {
+                gameStatusText.textContent = 'Stopped';
+            }
+
+            startGameButton.disabled = gameRunning;
+            pauseGameButton.disabled = !gameRunning || gamePaused;
+            resumeGameButton.disabled = !gameRunning || !gamePaused;
+            stopGameButton.disabled = !gameRunning;
+        }
+
+        // Start disabled until the first status-update tells us the real state,
+        // so a click can't race the server before we know what's true.
+        [startGameButton, pauseGameButton, resumeGameButton, stopGameButton].forEach(b => b.disabled = true);
+
+        function postControl(path, button) {
+            button.disabled = true; // avoid double-clicks while the request is in flight
+            fetch(path, { method: 'POST' })
+                .catch((error) => console.error('Error:', error));
+        }
+
+        startGameButton.addEventListener('click', () => postControl('/control/start-game', startGameButton));
+        pauseGameButton.addEventListener('click', () => postControl('/control/pause-game', pauseGameButton));
+        resumeGameButton.addEventListener('click', () => postControl('/control/resume-game', resumeGameButton));
+        stopGameButton.addEventListener('click', () => postControl('/control/stop-game', stopGameButton));
+
+        // --- Song name / who-buzzed status, kept live from WS events plus
+        // the 5s heartbeat (status-update carries currentTrack + each
+        // player's pressed flag), so a reconnect or a missed one-off event
+        // self-heals within one heartbeat tick instead of going stale. ---
+        const songNameEl = document.getElementById('ctrlSongName');
+        const buzzedByEl = document.getElementById('ctrlBuzzedBy');
+        let knownPlayers = []; // last players array seen, for buzzer-id -> name lookup
+
+        function renderSongName(trackInfo) {
+            if (!trackInfo) return;
+            songNameEl.textContent = trackInfo.revealed
+                ? `${trackInfo.trackName} — ${trackInfo.artistName}`
+                : trackInfo.trackName; // hidden state, e.g. "???"
+        }
+
+        function playerNameFor(buzzerId) {
+            const player = knownPlayers.find(p => p.buzzer === buzzerId);
+            return player ? player.name : buzzerId;
+        }
+
+        function renderBuzzed(text, variant) {
+            buzzedByEl.textContent = text;
+            buzzedByEl.classList.remove('buzzed', 'correct', 'wrong');
+            if (variant) buzzedByEl.classList.add(variant);
+        }
+
+        // Derives "who's currently buzzed" straight from the authoritative
+        // players list (each has a `pressed` flag) rather than only trusting
+        // the one-off 'buzzer-pressed' event - this is what lets the
+        // heartbeat self-heal the display after a reconnect.
+        function syncBuzzedFromPlayers(players) {
+            const pressedPlayer = players.find(p => p.pressed);
+            if (pressedPlayer) {
+                renderBuzzed(pressedPlayer.name, 'buzzed');
+            } else if (buzzedByEl.textContent === '—' || buzzedByEl.classList.contains('buzzed')) {
+                // Only clear a stale "buzzed" state automatically - leave a
+                // just-set correct/wrong result on screen so the admin can
+                // still see it after the round quietly resolves.
+                renderBuzzed('—');
+            }
+        }
+
+        // Lightweight websocket connection just to stay in sync with game
+        // state broadcast by the server - same status-update event the
+        // overview/buzzer pages listen to.
+        //
+        // Hardened the same way as overview.html/buzzer.js: a plain onclose
+        // reconnect isn't enough because a dropped connection doesn't always
+        // fire close (common on flaky wifi, or a backgrounded/suspended
+        // browser tab) - so a health-timeout watchdog forces a reconnect if
+        // no heartbeat arrives for a while, and visibilitychange/pageshow
+        // force a fresh connection as soon as the tab is foregrounded again,
+        // rather than waiting for a watchdog that may itself have been
+        // frozen the whole time it was hidden.
+        let controlWs;
+        let controlReconnectTimer;
+        let controlHealthTimeout;
+
+        function setControlConnected(isConnected) {
+            if (!isConnected) {
+                gameStatusBar.classList.remove('running', 'paused');
+                gameStatusText.textContent = 'Reconnecting…';
+            }
+            // On reconnect, the next status-update's renderGameStatus() call
+            // overwrites this with the real game state - nothing to do here.
+        }
+
+        function connectControlWebSocket() {
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+            controlWs = new WebSocket(`${wsProtocol}://${window.location.host}/`);
+
+            controlWs.onopen = function () {
+                setControlConnected(true);
+            };
+
+            controlWs.onmessage = function (event) {
+                const data = JSON.parse(event.data);
+                if (data.type === 'status-update') {
+                    setControlConnected(true);
+                    clearTimeout(controlHealthTimeout);
+                    controlHealthTimeout = setTimeout(() => {
+                        setControlConnected(false);
+                        controlWs.close();
+                    }, 12000);
+
+                    renderGameStatus(data.gameRunning, data.gamePaused);
+                    if (data.players) {
+                        knownPlayers = data.players;
+                        syncBuzzedFromPlayers(data.players);
+                    }
+                    if (data.currentTrack) renderSongName(data.currentTrack);
+                } else if (data.type === 'game-paused') {
+                    renderGameStatus(true, true);
+                } else if (data.type === 'game-resumed') {
+                    renderGameStatus(true, false);
+                } else if (data.type === 'game-stopped' || data.type === 'game-reset') {
+                    renderGameStatus(false, false);
+                    songNameEl.textContent = '—';
+                    renderBuzzed('—');
+                } else if (data.type === 'start-game') {
+                    renderGameStatus(true, false);
+                } else if (data.type === 'players-updated' && data.players) {
+                    knownPlayers = data.players;
+                } else if (data.type === 'new-song' && data.trackInfo) {
+                    renderSongName(data.trackInfo);
+                    renderBuzzed('—'); // fresh hidden round - nobody has buzzed yet
+                } else if (data.type === 'buzzer-pressed') {
+                    renderBuzzed(playerNameFor(data.buzzer), 'buzzed');
+                } else if (data.songGuessed === true) {
+                    renderBuzzed(`✓ ${playerNameFor(data.buzzer)} — correct!`, 'correct');
+                    if (data.trackInfo) renderSongName(data.trackInfo);
+                } else if (data.songGuessed === false) {
+                    renderBuzzed(`✗ ${playerNameFor(data.buzzer)} — wrong`, 'wrong');
+                } else if (data.type === 'track-revealed' && data.trackInfo) {
+                    renderSongName(data.trackInfo);
+                }
+            };
+
+            controlWs.onclose = function () {
+                setControlConnected(false);
+                clearTimeout(controlHealthTimeout);
+                controlReconnectTimer = setTimeout(connectControlWebSocket, 2000);
+            };
+
+            controlWs.onerror = function () {
+                controlWs.close();
+            };
+        }
+
+        // Same rationale as overview.html: iOS Safari (and mobile browsers
+        // generally) can silently drop the socket while this tab is
+        // backgrounded, without ever firing onclose. Force a fresh
+        // connection as soon as it's visible again.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            clearTimeout(controlReconnectTimer);
+            if (controlWs) { try { controlWs.close(); } catch (e) {} }
+            connectControlWebSocket();
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (!event.persisted) return;
+            // Restored from the back/forward cache - the old WebSocket
+            // object is stale even though the page never fully reloaded.
+            clearTimeout(controlReconnectTimer);
+            if (controlWs) { try { controlWs.close(); } catch (e) {} }
+            connectControlWebSocket();
+        });
+
+        connectControlWebSocket();
+
         document.getElementById('updateScoreButton').addEventListener('click', function () {
             let playerName = document.getElementById('playerName').value;
             let playerScore = document.getElementById('playerScore').value;

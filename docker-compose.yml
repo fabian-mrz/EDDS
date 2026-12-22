@@ -1,0 +1,21 @@
+services:
+  edds:
+    build: .
+    image: edds:latest
+    container_name: edds
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./config.ini:/app/config.ini:ro
+      - ./config2.ini:/app/config2.ini
+    networks:
+      default:
+        # Keeps the published port and outbound traffic on the project's own network.
+        gw_priority: 1
+      # Shared with the edge proxy, which forwards public traffic to this container.
+      edge-upstreams: {}
+
+networks:
+  edge-upstreams:
+    external: true

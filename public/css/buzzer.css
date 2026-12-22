@@ -34,6 +34,38 @@ body {
     z-index: 1;
 }
 
+.connection-status {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(25, 20, 20, 0.75);
+    padding: 0.45em 1em;
+    border-radius: 30px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.connection-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 6px rgba(220, 53, 69, 0.6);
+    transition: background 0.2s, box-shadow 0.2s;
+    flex: none;
+}
+
+.connection-status.connected .connection-dot {
+    background: var(--spotify-green);
+    box-shadow: 0 0 6px rgba(29, 185, 84, 0.6);
+}
+
 .track-info,
 .scoreboard {
     width: 100%;
@@ -148,6 +180,14 @@ body {
     animation: pulseWaiting 1.5s infinite;
 }
 
+.buzzer-button.sending {
+    border-color: #999;
+    background: radial-gradient(circle, rgba(230,230,230,0.95) 0%, rgba(210,210,210,0.85) 100%);
+    color: var(--spotify-black);
+    cursor: wait;
+    animation: pulseSending 0.8s infinite;
+}
+
 .buzzer-button.clicked {
     border-color: var(--spotify-green);
     background: radial-gradient(circle, rgba(29, 185, 84, 0.95) 0%, rgba(29, 185, 84, 0.8) 100%);
@@ -183,6 +223,11 @@ body {
     0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,152,0,0.4);}
     70% { transform: scale(1.05); box-shadow: 0 0 0 20px rgba(255,152,0,0);}
     100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,152,0,0);}
+}
+@keyframes pulseSending {
+    0% { opacity: 0.85; }
+    50% { opacity: 0.55; }
+    100% { opacity: 0.85; }
 }
 @keyframes pulseClicked {
     0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(29,185,84,0.4);}

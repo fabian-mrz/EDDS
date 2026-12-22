@@ -39,14 +39,21 @@ cd EDDS
 npm install
 ```
 
-### 3. Configure Spotify API
+### 3. Configure Spotify API and logins
 
-Create a `config.ini` file with your Spotify credentials:
+Create a `config.ini` file with your Spotify credentials and the logins for the game:
 
 ```ini
 [spotify]
 clientId = your_spotify_client_id
 clientSecret = your_spotify_client_secret
+redirectUri = https://yourdomain.myfritz.net/callback
+
+[auth]
+adminUser = admin
+adminPassword = choose_an_admin_password
+playerUser = player
+playerPassword = choose_a_player_password
 ```
 
 Set your Spotify app's **redirect URI** to:
@@ -64,6 +71,14 @@ https://yourdomain.myfritz.net/callback
 ```bash
 node app.js
 ```
+
+## Sing-Along Mode
+
+Lives entirely in the sibling `../EDDS2` directory (port 8765) - a separate
+app/process/deployment with its own Spotify session (a real logged-in
+browser tab via Selenium, not this repo's Spotify API app/OAuth tokens).
+Restarting one repo's container never touches the other. See `../EDDS2`'s
+own README for how it works.
 
 ## Deployment with Nginx and SSL 
 
@@ -129,7 +144,7 @@ node app.js
 
 - **Players:** Log in with the shared player credentials and join the game.
 - **Host/Admin:** Log in with admin credentials to access the control panel.
-- **Auto-login:** Use `/auto-login?user=player&pass=playonly` for quick player access.
+- **Auto-login:** Use `/auto-login?user=<playerUser>&pass=<playerPassword>` for quick player access.
 
 ## Security Notes
 

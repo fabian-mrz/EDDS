@@ -1,9 +1,32 @@
 const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-const ws = new WebSocket(`wss://${window.location.hostname}/`);
+const ws = new WebSocket(`${wsProtocol}://${window.location.host}/`);
 
 let buzzerId;
 let canPress = true;
 let healthTimeout;
+
+// Connectivity indicator - the buzzer is useless if a press silently never
+// reaches the server, so make the connection state visible instead of
+// leaving the player to guess why nothing happened.
+function setConnected(isConnected) {
+    const connectionStatus = document.getElementById('connectionStatus');
+    const connectionStatusText = document.getElementById('connectionStatusText');
+    if (!connectionStatus || !connectionStatusText) return;
+    connectionStatus.classList.toggle('connected', isConnected);
+    connectionStatusText.textContent = isConnected ? 'Live' : 'Reconnecting…';
+}
+
+ws.onopen = function () {
+    setConnected(true);
+};
+
+ws.onclose = function () {
+    setConnected(false);
+};
+
+ws.onerror = function () {
+    setConnected(false);
+};
 
 ws.onmessage = function (event) {
     const data = JSON.parse(event.data);
@@ -15,38 +38,33 @@ ws.onmessage = function (event) {
         window.location.href = data.redirect;
     }
     else if (data.type === 'status-update') {
+        setConnected(true);
         clearTimeout(healthTimeout);
         healthTimeout = setTimeout(() => {
+            setConnected(false);
             location.reload();
         }, 12000);
 
-        const playerStatus = data.players.find(p => p.buzzer === buzzerId);
-        if (playerStatus) {
-            canPress = playerStatus.canPress;
+        applyCanPress(data.players);
+        updateScoreboard(data.players);
+    }
 
-            // Only update if not in a special animation state
-            if (
-                !buzzerButton.classList.contains('waiting') &&
-                !buzzerButton.classList.contains('right') &&
-                !buzzerButton.classList.contains('wrong')
-            ) {
-                if (canPress) {
-                    buzzerButton.classList.remove('disabled');
-                } else {
-                    buzzerButton.classList.add('disabled');
-                }
-            }
-        }
+    // Pause/resume freeze or restore this buzzer immediately, rather than
+    // waiting for the next 5s status-update tick.
+    else if (data.type === 'game-paused' || data.type === 'game-resumed') {
+        applyCanPress(data.players);
         updateScoreboard(data.players);
     }
 
     else if (data.type === 'buzzer-pressed') {
         if (data.buzzer === buzzerId) {
-            // This is the player who pressed - show waiting state
+            // This is the confirmed winner - show waiting state
+            buzzerButton.classList.remove('sending', 'disabled');
             buzzerButton.classList.add('waiting');
             canPress = false;
         } else {
-            // Other players - show disabled state
+            // Other players - clear any optimistic/pending state and show disabled
+            buzzerButton.classList.remove('waiting', 'sending');
             buzzerButton.classList.add('disabled');
             canPress = false;
         }
@@ -136,24 +154,25 @@ ws.onmessage = function (event) {
 };
 
 
-// On page load, check if buzzer is occupied, if yes, redirect to home
-
+// Every player shares this one static buzzer.html page, so which buzzer this
+// browser controls isn't in the URL - it's resolved from session cookies via
+// /check-session. No session means no player (e.g. a stale bookmark after a
+// game reset), so send them back to the join screen.
 window.onload = function () {
-    buzzerId = window.location.pathname.replace('/', '').replace('.html', '');
     const buzzerButton = document.getElementById('buzzerButton');
     buzzerButton.classList.add('disabled');
     canPress = false;
 
-    console.log("Onload check for buzzerId:", buzzerId);
-
-    fetch(`/check-buzzer-onload/${buzzerId}`)
+    fetch('/check-session')
         .then(response => response.json())
         .then(data => {
-            if (data.isOccupied) {
-                console.log(data.isOccupied);
-                console.log('Buzzer is occupied. Redirecting to home.');
+            if (!data.exists) {
+                console.log('No active player session. Redirecting to home.');
                 window.location.href = '/index.html';
+                return;
             }
+            buzzerId = data.buzzerId;
+            console.log("Resolved buzzerId from session:", buzzerId);
         })
         .catch(error => {
             console.error('Error:', error);
@@ -170,10 +189,11 @@ function buzzerPressed() {
     }
 
     const buzzerButton = document.getElementById('buzzerButton');
-    buzzerButton.classList.add('waiting');
+    // Don't claim "you buzzed" yet - only the server knows who actually won.
+    // Show a neutral pending state so taps still feel responsive.
     canPress = false;
-
-    buzzerButton.classList.remove('disabled');
+    buzzerButton.classList.remove('disabled', 'waiting');
+    buzzerButton.classList.add('sending');
 
     console.log("Buzzer pressed, sending POST to /buzzer-pressed/" + buzzerId);
 
@@ -183,17 +203,43 @@ function buzzerPressed() {
         .then(response => response.json())
         .then(data => {
             console.log("Buzzer press response:", data);
-            if (!data.success) {
-                buzzerButton.classList.remove('waiting');
+            buzzerButton.classList.remove('sending');
+            if (data.success) {
+                // Confirmed by the server - this client actually won the race.
+                buzzerButton.classList.add('waiting');
+            } else {
                 buzzerButton.classList.add('disabled');
                 console.log("Buzzer press failed: someone else was faster");
             }
         })
         .catch((error) => {
             console.error('Error during buzzer press:', error);
-            buzzerButton.classList.remove('waiting');
+            buzzerButton.classList.remove('sending');
             canPress = true;
         });
+}
+
+// Shared by status-update and game-paused/game-resumed: sync this buzzer's
+// canPress/disabled state from the latest player list, unless it's mid a
+// special animation state (waiting/right/wrong) that shouldn't be interrupted.
+function applyCanPress(players) {
+    const buzzerButton = document.getElementById('buzzerButton');
+    const playerStatus = players.find(p => p.buzzer === buzzerId);
+    if (!playerStatus) return;
+
+    canPress = playerStatus.canPress;
+
+    if (
+        !buzzerButton.classList.contains('waiting') &&
+        !buzzerButton.classList.contains('right') &&
+        !buzzerButton.classList.contains('wrong')
+    ) {
+        if (canPress) {
+            buzzerButton.classList.remove('disabled');
+        } else {
+            buzzerButton.classList.add('disabled');
+        }
+    }
 }
 
 // Update scoreboard with top 3 players
@@ -236,6 +282,26 @@ function setRandomGradient() {
 
 window.addEventListener('beforeunload', () => {
     clearTimeout(healthTimeout);
+});
+
+// iOS Safari (and mobile browsers generally) suspend timers and can silently
+// drop the WebSocket while the tab is backgrounded or the screen is locked —
+// common when a player's phone sits untouched between rounds. The 12s health
+// timeout above can't save us if it was itself frozen the whole time, so also
+// check right when the page becomes visible or is restored again.
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && ws.readyState !== WebSocket.OPEN) {
+        location.reload();
+    }
+});
+
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+        // Restored from the back/forward cache (common on iOS Safari when
+        // switching apps and coming back) — the old WebSocket object is
+        // stale even though the page never fully reloaded.
+        location.reload();
+    }
 });
 
 addEventListener('DOMContentLoaded', (event) => {

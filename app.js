@@ -1,62 +1,61 @@
 const express = require('express');
 const path = require('path');
-const app = express();
 const fs = require('fs');
 const ini = require('ini');
 const SpotifyWebApi = require('spotify-web-api-node');
 const WebSocket = require('ws');
 const cookieParser = require('cookie-parser');
 const session = require('express-session');
-const port = 3000;
-const hostname = "127.0.0.1"
+const QRCode = require('qrcode');
 
+const port = 3001;
+const hostname = "0.0.0.0";
+
+const ADMIN_HOME = '/controll.html';
+const PLAYER_HOME = '/index.html';
+
+const app = express(); // <-- nur einmal
+app.set('trust proxy', 1); // trust reverse proxy
 
 const http = require('http');
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
-
-// Add after other app.use statements
+// Middleware
+app.use(express.json());
+app.use(cookieParser());
 app.use(session({
     secret: 'your-secret-key',
     resave: false,
     saveUninitialized: false,
-    cookie: { maxAge: 24 * 60 * 60 * 1000 } // 24 hours
+    cookie: {
+        maxAge: 24 * 60 * 60 * 1000,
+        secure: process.env.NODE_ENV === 'production', // must be true in prod
+        sameSite: 'lax'
+    }
 }));
 
-
-
-//Middleware to serve static files
+// Public paths
 app.use((req, res, next) => {
     const publicPaths = [
         '/login.html',
         '/login',
-        '/auto-login', // <-- Add this line
-        '/css/styles.css',
-        '/css/buzzer.css',
-        '/css/main.css',
+        '/auto-login',
         '/favicon.ico'
     ];
-    // Allow access to login page, login endpoint, and CSS
-    if (
-        publicPaths.includes(req.path) ||
-        req.path.startsWith('/js/') ||
-        req.path.startsWith('/images/')
-    ) {
+
+    const isPublic = publicPaths.some(path => req.path.startsWith(path)) ||
+                     req.path.startsWith('/css/') ||
+                     req.path.startsWith('/js/') ||
+                     req.path.startsWith('/images/');
+
+    if (isPublic || (req.session && req.session.authenticated)) {
         return next();
     }
-    // Allow access if authenticated
-    if (req.session && req.session.authenticated) {
-        return next();
-    }
-    // Otherwise redirect to login
+
     res.redirect('/login.html');
 });
 
-
-app.use(express.json());
-
-app.use(cookieParser());
 
 
 
@@ -94,12 +93,38 @@ try {
     process.exit(1); // Exit if config files are unreadable
 }
 
+// Refuse to start with missing settings: an undefined password would
+// otherwise match a login request that simply omits the field.
+const missingSettings = [
+    ['spotify', 'redirectUri'],
+    ['auth', 'adminUser'],
+    ['auth', 'adminPassword'],
+    ['auth', 'playerUser'],
+    ['auth', 'playerPassword']
+].filter(([section, key]) => !config[section]?.[key]);
+if (missingSettings.length > 0) {
+    console.error('Missing settings in config.ini:', missingSettings.map(([section, key]) => `[${section}] ${key}`).join(', '));
+    process.exit(1);
+}
+
+const validAdmin = { username: config.auth.adminUser, password: config.auth.adminPassword };
+const validPlayer = { username: config.auth.playerUser, password: config.auth.playerPassword }; // shared by all players
+
 // Spielerdaten
 let players = []
 
 let buzzerPressed = false; // Wurde ein Buzzer bereits gedrückt?
+let roundResolving = false; // Ist gerade eine Antwort (richtig/falsch) in Bearbeitung?
+let gameRunning = false; // Wurde das Spiel gestartet?
+let gamePaused = false; // Ist das Spiel pausiert?
+let pausedCanPress = null; // Snapshot of each player's canPress, taken on pause so resume can restore it
 
-
+// The most recently broadcast trackInfo (hidden or revealed, whichever was
+// sent last), included in every periodic heartbeat below so a client that
+// just connected/reconnected (e.g. controll.html reloaded mid-round) can
+// resync the song name from the next heartbeat tick instead of waiting on
+// a one-off event it may have missed entirely.
+let latestTrackInfo = null;
 
 //authentification spotify
 var scopes = ['user-read-playback-state', 'user-modify-playback-state'],
@@ -108,7 +133,7 @@ var scopes = ['user-read-playback-state', 'user-modify-playback-state'],
 const spotifyApi = new SpotifyWebApi({
     clientId: config.spotify.clientId,
     clientSecret: config.spotify.clientSecret,
-    redirectUri: `http://${hostname}:3000/callback`
+    redirectUri: config.spotify.redirectUri
 });
 
 app.get('/spotify-login', (req, res) => {
@@ -129,7 +154,7 @@ spotifyApi.getMe()
     .then(() => {
         console.log('Initial token is valid');
         // Start refresh cycle 1 minute before token expires
-        setTimeout(refreshAccessToken, 3540 * 1000); // 3600 - 60 seconds
+        setTimeout(refreshAccessToken, 3540 * 1000).unref(); // 3600 - 60 seconds
     })
     .catch(() => {
         console.log('Initial token expired, refreshing now...');
@@ -154,7 +179,7 @@ function refreshAccessToken() {
             }
 
             // Schedule next refresh before token expires (subtract 1 minute for safety)
-            setTimeout(refreshAccessToken, (data.body['expires_in'] - 60) * 1000);
+            setTimeout(refreshAccessToken, (data.body['expires_in'] - 60) * 1000).unref();
         })
         .catch(error => {
             console.error('Could not refresh access token:', error);
@@ -170,27 +195,6 @@ function refreshAccessToken() {
 
 
 // buzzer.html
-
-app.get('/check-buzzer-onload/:buzzerId', (req, res) => {
-    try {
-        let buzzerId = req.params.buzzerId;
-        const playerName = req.cookies.playerName;
-        let player = players.find(player => player.buzzer === buzzerId && player.name === playerName);
-
-        // debug log
-        console.log("Checking buzzer onload:", buzzerId, playerName, player);
-
-        if (player) {
-            res.json({ isOccupied: false });
-        } else {
-            res.json({ isOccupied: true });
-        }
-    } catch (error) {
-        console.error("Error checking buzzer onload:", error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
 
 app.post('/buzzer-pressed/:buzzer', async (req, res) => {
     try {
@@ -236,8 +240,25 @@ function getUniquePlayerName(baseName) {
 }
 
 // Update the join-buzzer route
+//
+// Every player shares the single static /buzzer.html page (see public/buzzer.html).
+// Which buzzer a given browser controls is resolved client-side from its session
+// cookies via /check-session, not from a per-player URL - so joining never writes
+// anything to disk. (Previously this wrote out a byte-identical copy of the buzzer
+// template per player, named after their buzzer id - pure waste, since nothing in
+// the file actually varied by id.)
 app.post('/join-buzzer', (req, res) => {
     try {
+        // If this browser already has a live player (e.g. a double-submitted join
+        // form, or the back button then resubmit), reuse it instead of minting a
+        // duplicate ghost player.
+        const existingPlayer = players.find(
+            p => p.buzzer === req.cookies.playerId && p.name === req.cookies.playerName
+        );
+        if (existingPlayer) {
+            return res.json({ buzzer: '/buzzer.html', buzzerId: existingPlayer.buzzer });
+        }
+
         let requestedName = req.body.name;
 
         // Always create a new player with a unique name
@@ -248,16 +269,11 @@ app.post('/join-buzzer', (req, res) => {
             buzzer: buzzerId,
             canPress: true,
             pressed: false,
-            occupied: 1,
             score: 0
         };
 
         players.push(newPlayer);
         console.log(`${uniqueName} has joined as ${buzzerId}`);
-
-        const buzzerHtml = generateBuzzerHtml(buzzerId);
-        const filePath = path.join(__dirname, 'public', `${buzzerId}.html`);
-        fs.writeFileSync(filePath, buzzerHtml);
 
         res.cookie('playerId', buzzerId, {
             maxAge: 24 * 60 * 60 * 1000,
@@ -268,25 +284,13 @@ app.post('/join-buzzer', (req, res) => {
             httpOnly: true
         });
 
-        res.json({ buzzer: `/${buzzerId}.html` });
+        res.json({ buzzer: '/buzzer.html', buzzerId });
         broadcast({ type: 'players-updated', players });
     } catch (error) {
         console.error("Error joining buzzer:", error);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
-
-
-function generateBuzzerHtml(buzzerId) {
-    try {
-        const templatePath = path.join(__dirname, 'public', 'buzzer-template.html');
-        let template = fs.readFileSync(templatePath, 'utf8');
-        return template.replace('{{BUZZER_ID}}', buzzerId);
-    } catch (error) {
-        console.error("Error generating buzzer HTML:", error);
-        return `<p>Error generating buzzer. Please refresh.</p>`; // Fallback in case of error
-    }
-}
 
 // Check for existing sesstion
 app.get('/check-session', (req, res) => {
@@ -297,17 +301,10 @@ app.get('/check-session', (req, res) => {
         if (playerId && playerName) {
             const player = players.find(p => p.buzzer === playerId && p.name === playerName);
             if (player) {
-                // Set occupied to false
-                player.occupied = false;
-
-                // Reset occupied to true after 5 seconds
-                setTimeout(() => {
-                    player.occupied = true;
-                }, 5000);
-
                 res.json({
                     exists: true,
-                    buzzer: `/${player.buzzer}.html`,
+                    buzzer: '/buzzer.html',
+                    buzzerId: player.buzzer,
                     name: player.name
                 });
 
@@ -328,65 +325,104 @@ app.get('/check-session', (req, res) => {
 //controll.html
 // Protect all control routes
 app.post('/control/*', requireAdmin);
-app.get('/control.html', requireAdmin);
+app.get('/controll.html', requireAdmin);
 app.get('/get-winner', requireAdmin);
 
-// Broadcast current buzzer status and players every 5 seconds
-setInterval(() => {
-    broadcast({
+// QR code for the shared player login, shown on the overview screen so
+// everyone can scan it and join before the host hits "Start Game".
+// Any authenticated session may view it (not just admins) - overview.html
+// is also reached by player-role sessions via the "Overview" link.
+app.get('/player-qr', async (req, res) => {
+    try {
+        const loginUrl = `${req.protocol}://${req.get('host')}/auto-login?user=${encodeURIComponent(validPlayer.username)}&pass=${encodeURIComponent(validPlayer.password)}`;
+        const dataUrl = await QRCode.toDataURL(loginUrl, { margin: 1, width: 260 });
+        res.json({ url: loginUrl, dataUrl });
+    } catch (error) {
+        console.error("Error generating player QR code:", error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// Extracted so tests can assert on its exact shape without depending on the
+// live 5s interval below, which only runs when this file is the actual
+// server process (see the require.main guard) - a require()'d test instance
+// shouldn't have a background timer outliving its own test file's teardown.
+function buildStatusUpdatePayload() {
+    return {
         type: 'status-update',
         buzzerPressed,
+        gameRunning,
+        gamePaused,
+        currentTrack: latestTrackInfo,
         players: players.map(p => ({
             name: p.name,
             buzzer: p.buzzer,
             score: p.score,
-            canPress: p.canPress
+            canPress: p.canPress,
+            pressed: p.pressed
         }))
-    });
-    console.log('Status update broadcasted.');
-}, 5000);
+    };
+}
+
+// Broadcast current buzzer status and players every 5 seconds.
+if (require.main === module) {
+    setInterval(() => {
+        broadcast(buildStatusUpdatePayload());
+        console.log('Status update broadcasted.');
+    }, 5000).unref();
+}
 
 app.post('/control/right', (req, res) => {
     try {
+        if (roundResolving) {
+            // Already processing this answer (e.g. a rapid double-click) - ignore the repeat.
+            return res.sendStatus(200);
+        }
         console.log(players);
         let player = players.find(player => player.pressed === true);
         if (player) {
+            roundResolving = true;
+            player.pressed = false; // clear immediately so a repeat click can't find this player again
             setTimeout(async () => {
-                player.score++;
-                console.log(`${player.name} hat einen Punkt erhalten. Gesamtpunktzahl: ${player.score}`);
-
-                // Get and broadcast the revealed track info
                 try {
-                    const trackInfo = await getCurrentTrackInfo(spotifyApi, true);
-                    broadcast({
-                        songGuessed: true,
-                        buzzer: player.buzzer,
-                        trackInfo: trackInfo
-                    });
-                } catch (error) {
-                    console.error("Error getting track info:", error);
-                }
+                    player.score++;
+                    console.log(`${player.name} hat einen Punkt erhalten. Gesamtpunktzahl: ${player.score}`);
 
-                broadcast({ type: 'players-updated', players });
-
-                // Disable all other players' buzzers
-                players.forEach(p => {
-                    p.canPress = false;
-                    if (p.buzzer !== player.buzzer) {
-                        broadcast({ type: 'disable-buzzer', buzzer: p.buzzer });
+                    // Get and broadcast the revealed track info
+                    try {
+                        const trackInfo = await getCurrentTrackInfo(spotifyApi, true);
+                        latestTrackInfo = trackInfo;
+                        broadcast({
+                            songGuessed: true,
+                            buzzer: player.buzzer,
+                            trackInfo: trackInfo
+                        });
+                    } catch (error) {
+                        console.error("Error getting track info:", error);
                     }
-                });
 
-                // Wait for the drop animation
-                try {
-                    jumpToDrop(spotifyApi);
-                    startPlayback(spotifyApi);
-                } catch (error) {
-                    console.error("Error controlling playback or external device:", error);
+                    broadcast({ type: 'players-updated', players });
+
+                    // Disable all other players' buzzers
+                    players.forEach(p => {
+                        p.canPress = false;
+                        if (p.buzzer !== player.buzzer) {
+                            broadcast({ type: 'disable-buzzer', buzzer: p.buzzer });
+                        }
+                    });
+
+                    // Wait for the drop animation
+                    try {
+                        jumpToDrop(spotifyApi);
+                        startPlayback(spotifyApi);
+                    } catch (error) {
+                        console.error("Error controlling playback or external device:", error);
+                    }
+                    console.log('Alle anderen Spieler können nicht mehr drücken.');
+                    buzzerPressed = false;
+                } finally {
+                    roundResolving = false;
                 }
-                console.log('Alle anderen Spieler können nicht mehr drücken.');
-                player.pressed = false;
-                buzzerPressed = false;
             }, 500);
         }
         res.sendStatus(200);
@@ -417,6 +453,10 @@ app.post('/update-score', (req, res) => {
 // Add this new route with other control routes
 app.post('/control/get-winner', async (req, res) => {
     try {
+        if (players.length === 0) {
+            return res.status(404).json({ error: 'No players yet' });
+        }
+
         // Find player with highest score
         const winner = players.reduce((prev, current) => {
             return (prev.score > current.score) ? prev : current;
@@ -448,6 +488,8 @@ app.post('/control/reveal', async (req, res) => {
         // Get and broadcast the revealed track info without checking for pressed players
         const trackInfo = await getCurrentTrackInfo(spotifyApi, true);
         if (trackInfo) {
+            latestTrackInfo = trackInfo;
+
             // Disable all buzzers
             players.forEach(p => {
                 p.canPress = false;
@@ -472,7 +514,10 @@ app.post('/control/reveal', async (req, res) => {
 
 app.post('/control/wrong', (req, res) => {
     try {
-        refreshAccessToken();
+        if (roundResolving) {
+            // A "right" answer is still being processed for this buzz - ignore the conflicting click.
+            return res.sendStatus(200);
+        }
         let player = players.find(player => player.pressed === true);
         if (player) {
             // Only disable the player who guessed wrong
@@ -504,16 +549,17 @@ app.post('/control/wrong', (req, res) => {
 
 app.post('/control/next', async (req, res) => {
     try {
-        refreshAccessToken();
         players.forEach(player => {
             player.canPress = true;
             player.pressed = false;
         });
         buzzerPressed = false;
+        roundResolving = false; // let "Next" unstick a round even if right/wrong never finished resolving
 
 
         // Get and broadcast the hidden track info
         const trackInfo = await getCurrentTrackInfo(spotifyApi, false);
+        latestTrackInfo = trackInfo;
         broadcast({ type: 'new-song', trackInfo: trackInfo });
 
         players.forEach(player => {
@@ -538,6 +584,9 @@ app.post('/control/start-game', (req, res) => {
     try {
         // Reset game state for new round
         buzzerPressed = false;
+        gameRunning = true;
+        gamePaused = false;
+        pausedCanPress = null;
 
         // Reset all players' states
         players.forEach(player => {
@@ -555,6 +604,7 @@ app.post('/control/start-game', (req, res) => {
         setTimeout(async () => {
             try {
                 const trackInfo = await getCurrentTrackInfo(spotifyApi, false);
+                latestTrackInfo = trackInfo;
                 broadcast({ type: 'new-song', trackInfo: trackInfo });
 
                 // Jump to random position in song
@@ -579,6 +629,91 @@ app.post('/control/start-game', (req, res) => {
 });
 
 
+app.post('/control/stop-game', (req, res) => {
+    try {
+        gameRunning = false;
+        gamePaused = false;
+        pausedCanPress = null;
+        buzzerPressed = false;
+
+        // Freeze all buzzers so nobody can press while the game is stopped
+        players.forEach(player => {
+            player.canPress = false;
+            player.pressed = false;
+        });
+
+        pausePlayback(spotifyApi);
+
+        latestTrackInfo = null;
+        broadcast({
+            type: 'game-stopped',
+            message: 'Game has been stopped'
+        });
+        broadcast({ type: 'players-updated', players });
+
+        res.sendStatus(200);
+    } catch (error) {
+        console.error("Error stopping game:", error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// Pause the game mid-round: freezes every buzzer and pauses Spotify playback,
+// but (unlike stop-game) remembers who was allowed to press so resume-game
+// can put the round back exactly how it was.
+app.post('/control/pause-game', (req, res) => {
+    try {
+        if (!gameRunning) {
+            return res.status(409).json({ error: 'Game is not running' });
+        }
+        if (gamePaused) {
+            return res.sendStatus(200); // already paused - idempotent
+        }
+
+        gamePaused = true;
+        pausedCanPress = {};
+        players.forEach(player => {
+            pausedCanPress[player.buzzer] = player.canPress;
+            player.canPress = false;
+        });
+
+        pausePlayback(spotifyApi);
+
+        broadcast({ type: 'game-paused', players });
+        res.sendStatus(200);
+    } catch (error) {
+        console.error("Error pausing game:", error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+app.post('/control/resume-game', (req, res) => {
+    try {
+        if (!gameRunning || !gamePaused) {
+            return res.status(409).json({ error: 'Game is not paused' });
+        }
+
+        gamePaused = false;
+        if (pausedCanPress) {
+            players.forEach(player => {
+                if (player.buzzer in pausedCanPress) {
+                    player.canPress = pausedCanPress[player.buzzer];
+                }
+            });
+        }
+        pausedCanPress = null;
+
+        startPlayback(spotifyApi);
+
+        broadcast({ type: 'game-resumed', players });
+        res.sendStatus(200);
+    } catch (error) {
+        console.error("Error resuming game:", error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+
 app.post('/control/reset-game', (req, res) => {
     try {
         // Reset all player scores and states
@@ -586,17 +721,15 @@ app.post('/control/reset-game', (req, res) => {
             player.score = 0;
             player.pressed = false;
             player.canPress = true;
-
-            // Delete the generated buzzer HTML file
-            const filePath = path.join(__dirname, 'public', `${player.buzzer}.html`);
-            if (fs.existsSync(filePath)) {
-                fs.unlinkSync(filePath);
-            }
         });
 
         // Clear the players array
         players = [];
         buzzerPressed = false;
+        gameRunning = false;
+        gamePaused = false;
+        pausedCanPress = null;
+        latestTrackInfo = null;
 
         // Notify all clients about the reset
         broadcast({ type: 'players-updated', players });
@@ -627,6 +760,10 @@ app.post('/control/reset-game', (req, res) => {
 
 app.get('/get-winner', (req, res) => {
     try {
+        if (players.length === 0) {
+            return res.status(404).json({ error: 'No players yet' });
+        }
+
         const winner = players.reduce((prev, current) => {
             return (prev.score > current.score) ? prev : current;
         });
@@ -728,18 +865,26 @@ async function getCurrentTrackInfo(spotifyApi, revealed = false) {
         await new Promise(resolve => setTimeout(resolve, 2000));
         const data = await spotifyApi.getMyCurrentPlaybackState();
         if (data.body && data.body.item) {
+            const actualTrackName = data.body.item.name;
+            const actualArtistName = data.body.item.artists[0].name;
+            const actualAlbumCoverUrl = data.body.item.album.images[0].url;
+
             const trackInfo = {
-                trackName: data.body.item.name,
-                artistName: data.body.item.artists[0].name,
-                albumCoverUrl: data.body.item.album.images[0].url,
+                trackName: revealed ? actualTrackName : '???',
+                artistName: revealed ? actualArtistName : '???',
+                albumCoverUrl: revealed ? actualAlbumCoverUrl : '/cover.png',
+                // Unredacted regardless of `revealed` - the overview screen
+                // (spectator/TV display) always shows the real song, even
+                // mid-round, while buzzer.html/controll.html keep using the
+                // redacted trackName/artistName/albumCoverUrl above.
+                actualTrackName,
+                actualArtistName,
+                actualAlbumCoverUrl,
+                durationMs: data.body.item.duration_ms,
+                progressMs: data.body.progress_ms || 0,
+                fetchedAt: Date.now(),
                 revealed: revealed
             };
-
-            if (!revealed) {
-                trackInfo.trackName = '???';
-                trackInfo.artistName = '???';
-                trackInfo.albumCoverUrl = '/cover.png';
-            }
 
             console.log('Track info:', trackInfo);
             return trackInfo;
@@ -845,26 +990,19 @@ function jumpToDrop(spotifyApi) {
 }
 
 
-// Replace the existing static buzzer routes with:
+// Legacy per-player buzzer links (e.g. an old /buzzer3.html bookmark or QR
+// code from before every player shared a single /buzzer.html) send the
+// player back to the join screen instead of a bare 404. Real static files
+// are already served by express.static above, so this only ever matches a
+// .html path that doesn't exist on disk.
 app.get('/:buzzerId.html', (req, res) => {
-    const filePath = path.join(__dirname, 'public', `${req.params.buzzerId}.html`);
-    if (fs.existsSync(filePath)) {
-        res.sendFile(filePath);
-    } else {
-        // redirect to index.html if the buzzer file does not exist
-        res.redirect('/index.html');
-    }
+    res.redirect('/index.html');
 });
 
 //auth
 // Add this with your other routes
 app.post('/login', (req, res) => {
     const { username, password } = req.body;
-
-    // Admin credentials
-    const validAdmin = { username: 'admin', password: 'songquiz123' };
-    // Player credentials (shared)
-    const validPlayer = { username: 'player', password: 'playonly' };
 
     if (username === validAdmin.username && password === validAdmin.password) {
         req.session.authenticated = true;
@@ -894,18 +1032,14 @@ app.post('/logout', (req, res) => {
 app.get('/auto-login', (req, res) => {
     const { user, pass } = req.query;
 
-    // Admin credentials
-    const validAdmin = { username: 'admin', password: 'songquiz123' };
-    const validPlayer = { username: 'player', password: 'playonly' };
-
     if (user === validAdmin.username && pass === validAdmin.password) {
         req.session.authenticated = true;
         req.session.role = 'admin';
-        return res.redirect('/controll.html');
+        return res.redirect(ADMIN_HOME);
     } else if (user === validPlayer.username && pass === validPlayer.password) {
         req.session.authenticated = true;
         req.session.role = 'player';
-        return res.redirect('/index.html');
+        return res.redirect(PLAYER_HOME);
     } else {
         return res.redirect('/login.html?error=invalid');
     }
@@ -920,6 +1054,10 @@ app.use((err, req, res, next) => {
     res.status(500).send('Something broke!');
 });
 
-server.listen(port, hostname, () => {
-    console.log(`Server running at http://${hostname}:${port}`);
-});
+if (require.main === module) {
+    server.listen(port, hostname, () => {
+        console.log(`Server running at http://${hostname}:${port}`);
+    });
+}
+
+module.exports = { app, server, wss, buildStatusUpdatePayload };

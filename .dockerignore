@@ -1,0 +1,11 @@
+node_modules
+.git
+.DS_Store
+logs
+*.ini
+__mocks__
+tests
+jest.config.js
+playwright.config.js
+playwright-report
+test-results

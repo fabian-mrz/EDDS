@@ -113,11 +113,7 @@
                 .then(response => response.json())
                 .then(data => {
                     if (data.success) {
-                        if (data.role === 'admin') {
-                            window.location.href = '/controll.html';
-                        } else {
-                            window.location.href = '/index.html';
-                        }
+                        window.location.href = data.role === 'admin' ? '/controll.html' : '/index.html';
                     } else {
                         const errorMessage = document.getElementById('error-message');
                         errorMessage.textContent = data.message;
