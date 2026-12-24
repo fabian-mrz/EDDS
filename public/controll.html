@@ -301,6 +301,173 @@
             background: #565e64;
         }
 
+        /* Player mode: players without a phone, buzzed for by the admin */
+        .player-mode {
+            border-radius: 14px;
+            background: rgba(25, 20, 20, 0.04);
+            border: 1.5px solid rgba(25, 20, 20, 0.1);
+        }
+
+        .player-mode summary {
+            padding: 0.9em 1.1em;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .player-mode summary .count {
+            float: right;
+            color: #555;
+            font-weight: 600;
+        }
+
+        .player-mode-body {
+            display: flex;
+            flex-direction: column;
+            gap: 0.9rem;
+            padding: 0 1.1em 1.1em;
+        }
+
+        .player-mode-hint {
+            margin: 0;
+            color: #555;
+            font-size: 0.9em;
+            line-height: 1.4;
+        }
+
+        .add-player-form {
+            display: flex;
+            gap: 0.6rem;
+        }
+
+        .add-player-form input {
+            flex: 1;
+            min-width: 0;
+            margin: 0;
+            padding: 0.6em 0.9em;
+            border: 1.5px solid #d5d5d5;
+            border-radius: 10px;
+            font-size: 1em;
+        }
+
+        .add-player-form input:focus {
+            border-color: #1db954;
+        }
+
+        .add-player-form button {
+            width: auto;
+            margin: 0;
+            padding: 0.6em 1.3em;
+            border-radius: 10px;
+            font-size: 1em;
+            font-weight: 700;
+            background: #15803d;
+        }
+
+        .player-mode-message {
+            margin: 0;
+            color: #b02a37;
+            font-size: 0.9em;
+            font-weight: 600;
+        }
+
+        .player-mode-message:empty {
+            display: none;
+        }
+
+        .managed-players {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+            gap: 0.8rem;
+        }
+
+        .managed-players:empty {
+            display: none;
+        }
+
+        .managed-player {
+            position: relative;
+        }
+
+        .managed-player .buzz {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.5rem;
+            height: 100%;
+            min-height: 104px;
+            margin: 0;
+            padding: 0.8em 0.9em;
+            border-radius: 14px;
+            background: #15803d;
+            color: #fff;
+            text-align: left;
+            box-shadow: 0 4px 0 #0e5a2a;
+            touch-action: manipulation; /* no double-tap zoom delay */
+            transition: background 0.15s, transform 0.08s, box-shadow 0.08s;
+        }
+
+        .managed-player .buzz:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #0e5a2a;
+        }
+
+        .managed-player .buzz:disabled {
+            background: #e3e5e7;
+            color: #555;
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        .managed-player.pressed .buzz:disabled {
+            background: #ff9800;
+            color: #191414;
+        }
+
+        .managed-player .buzz:focus-visible,
+        .managed-player .remove:focus-visible,
+        .add-player-form button:focus-visible,
+        .player-mode summary:focus-visible {
+            outline: 3px solid #17a2b8;
+            outline-offset: 2px;
+        }
+
+        .managed-player .name {
+            padding-right: 1.6rem; /* clear of the remove button */
+            font-size: 1.1em;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+        }
+
+        .managed-player .meta {
+            font-size: 0.8em;
+            font-weight: 600;
+        }
+
+        .managed-player .remove {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 40px;
+            height: 40px;
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            color: #fff;
+            font-size: 1.3em;
+            line-height: 1;
+        }
+
+        .managed-player .buzz:disabled + .remove {
+            color: #444;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .managed-player .buzz {
+                transition: none;
+            }
+        }
+
         @media (max-width: 600px) {
             .control-container {
                 max-width: 98vw;
@@ -388,6 +555,21 @@
             <button id="winnerButton" style="background-color: #ffd700; color: var(--spotify-black);">Announce
                 Winner</button>
         </div>
+
+        <details class="player-mode" id="playerMode">
+            <summary>Player mode <span class="count" id="managedCount"></span></summary>
+            <div class="player-mode-body">
+                <p class="player-mode-hint">Add players who don't have a phone and tap their tile to buzz for them.
+                    Keys 1–9 work too.</p>
+                <form class="add-player-form" id="addPlayerForm">
+                    <input type="text" id="newPlayerName" placeholder="Player name" aria-label="Player name"
+                        maxlength="30" autocomplete="off" required>
+                    <button type="submit">Add</button>
+                </form>
+                <p class="player-mode-message" id="playerModeMessage" role="status"></p>
+                <div class="managed-players" id="managedPlayers"></div>
+            </div>
+        </details>
 
         <div class="score-control">
             <label for="playerName">Player Name:</label>
@@ -484,6 +666,142 @@
             }
         }
 
+        // --- Player mode: buzz on behalf of players without a phone ---
+        const playerMode = document.getElementById('playerMode');
+        const managedPlayersEl = document.getElementById('managedPlayers');
+        const playerModeMessage = document.getElementById('playerModeMessage');
+        const newPlayerName = document.getElementById('newPlayerName');
+        const managedTiles = new Map(); // buzzer id -> tile elements
+
+        playerMode.open = localStorage.getItem('playerModeOpen') === 'true';
+        playerMode.addEventListener('toggle', () => {
+            localStorage.setItem('playerModeOpen', playerMode.open);
+        });
+
+        async function playerRequest(path, method, body) {
+            playerModeMessage.textContent = '';
+            try {
+                const response = await fetch(path, {
+                    method,
+                    headers: body ? { 'Content-Type': 'application/json' } : {},
+                    body: body ? JSON.stringify(body) : undefined
+                });
+                if (response.redirected) { // session expired
+                    window.location.href = '/login.html';
+                    return null;
+                }
+                const data = response.status === 204 ? {} : await response.json();
+                if (!response.ok) {
+                    playerModeMessage.textContent = data.error || 'That did not work. Try again.';
+                    return null;
+                }
+                return data;
+            } catch (error) {
+                console.error('Error:', error);
+                playerModeMessage.textContent = 'Could not reach the server. Try again.';
+                return null;
+            }
+        }
+
+        async function buzzFor(buzzerId) {
+            const result = await playerRequest(`/buzzer-pressed/${buzzerId}`, 'POST');
+            if (result && !result.success) {
+                playerModeMessage.textContent = `${playerNameFor(buzzerId)} can't buzz right now.`;
+            }
+        }
+
+        function createManagedTile(buzzerId) {
+            const tile = document.createElement('div');
+            tile.className = 'managed-player';
+            tile.innerHTML = `
+                <button type="button" class="buzz"><span class="name"></span><span class="meta"></span></button>
+                <button type="button" class="remove">×</button>`;
+            const buzz = tile.querySelector('.buzz');
+            const remove = tile.querySelector('.remove');
+            buzz.addEventListener('click', () => buzzFor(buzzerId));
+            remove.addEventListener('click', () => {
+                if (confirm(`Remove ${playerNameFor(buzzerId)} and their score from the game?`)) {
+                    playerRequest(`/control/players/${buzzerId}`, 'DELETE');
+                }
+            });
+            return { tile, buzz, remove, name: tile.querySelector('.name'), meta: tile.querySelector('.meta') };
+        }
+
+        // Updates tiles in place instead of rebuilding them, so a heartbeat
+        // arriving between finger-down and finger-up can't swallow a buzz.
+        function renderManagedPlayers() {
+            const managed = knownPlayers.filter(p => p.managed);
+            const someoneBuzzed = knownPlayers.some(p => p.pressed);
+
+            managedTiles.forEach((els, buzzerId) => {
+                if (!managed.some(p => p.buzzer === buzzerId)) {
+                    els.tile.remove();
+                    managedTiles.delete(buzzerId);
+                }
+            });
+
+            // Other pages sort by score; here the join order stays put so
+            // tiles and number keys never move under the admin's finger.
+            managed.forEach((player, index) => {
+                let els = managedTiles.get(player.buzzer);
+                if (!els) {
+                    els = createManagedTile(player.buzzer);
+                    managedTiles.set(player.buzzer, els);
+                    managedPlayersEl.appendChild(els.tile);
+                }
+                const state = player.pressed ? 'Buzzed!'
+                    : player.canPress && !someoneBuzzed ? (index < 9 ? `Buzz · key ${index + 1}` : 'Buzz')
+                    : 'Locked';
+                els.name.textContent = player.name;
+                els.meta.textContent = `${player.score} pts · ${state}`;
+                els.tile.classList.toggle('pressed', player.pressed);
+                els.buzz.disabled = !player.canPress || someoneBuzzed;
+                els.remove.setAttribute('aria-label', `Remove ${player.name}`);
+            });
+
+            document.getElementById('managedCount').textContent = managed.length || '';
+        }
+
+        // Between heartbeats the server only sends per-event messages, so
+        // apply those to the player list too - otherwise tiles would lag
+        // up to 5s behind the round.
+        function syncPlayersFromEvent(data) {
+            if (Array.isArray(data.players)) {
+                knownPlayers = data.players;
+            } else if (data.type === 'start-game' || data.type === 'new-song') {
+                knownPlayers.forEach(p => { p.canPress = true; p.pressed = false; });
+            } else {
+                const player = knownPlayers.find(p => p.buzzer === data.buzzer);
+                if (!player) return;
+                if (data.type === 'buzzer-pressed') {
+                    player.pressed = true;
+                    player.canPress = false;
+                } else if (data.type === 'can-press-again') {
+                    player.canPress = true;
+                } else if (data.type === 'disable-buzzer') {
+                    player.canPress = false;
+                } else if (typeof data.songGuessed === 'boolean') {
+                    player.pressed = false;
+                    player.canPress = false;
+                }
+            }
+            renderManagedPlayers();
+        }
+
+        document.getElementById('addPlayerForm').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const added = await playerRequest('/control/players', 'POST', { name: newPlayerName.value });
+            if (added) newPlayerName.value = '';
+            newPlayerName.focus(); // ready for the next name
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (!playerMode.open || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+            if (event.target.closest('input') || !/^[1-9]$/.test(event.key)) return;
+            const player = knownPlayers.filter(p => p.managed)[event.key - 1];
+            if (player && !managedTiles.get(player.buzzer).buzz.disabled) buzzFor(player.buzzer);
+        });
+
         // Lightweight websocket connection just to stay in sync with game
         // state broadcast by the server - same status-update event the
         // overview/buzzer pages listen to.
@@ -519,6 +837,7 @@
 
             controlWs.onmessage = function (event) {
                 const data = JSON.parse(event.data);
+                syncPlayersFromEvent(data);
                 if (data.type === 'status-update') {
                     setControlConnected(true);
                     clearTimeout(controlHealthTimeout);
@@ -529,7 +848,6 @@
 
                     renderGameStatus(data.gameRunning, data.gamePaused);
                     if (data.players) {
-                        knownPlayers = data.players;
                         syncBuzzedFromPlayers(data.players);
                     }
                     if (data.currentTrack) renderSongName(data.currentTrack);
@@ -543,8 +861,6 @@
                     renderBuzzed('—');
                 } else if (data.type === 'start-game') {
                     renderGameStatus(true, false);
-                } else if (data.type === 'players-updated' && data.players) {
-                    knownPlayers = data.players;
                 } else if (data.type === 'new-song' && data.trackInfo) {
                     renderSongName(data.trackInfo);
                     renderBuzzed('—'); // fresh hidden round - nobody has buzzed yet

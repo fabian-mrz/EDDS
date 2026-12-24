@@ -223,8 +223,13 @@ app.post('/buzzer-pressed/:buzzer', async (req, res) => {
 });
 
 
+// A running counter rather than players.length + 1: players can be removed
+// again, and a reused id would make two players share one buzzer.
+let lastBuzzerNumber = 0;
+
 function generateBuzzerId() {
-    return `buzzer${players.length + 1}`;
+    lastBuzzerNumber++;
+    return `buzzer${lastBuzzerNumber}`;
 }
 
 function getUniquePlayerName(baseName) {
@@ -237,6 +242,29 @@ function getUniquePlayerName(baseName) {
     }
 
     return name;
+}
+
+// Creates a player and adds it to the game. `managed` players have no phone of
+// their own - the admin buzzes for them from controll.html.
+function addPlayer(requestedName, managed = false) {
+    const player = {
+        name: getUniquePlayerName(requestedName),
+        buzzer: generateBuzzerId(),
+        canPress: true,
+        pressed: false,
+        score: 0,
+        managed
+    };
+
+    if (gamePaused && pausedCanPress) {
+        // Joining mid-pause: stay frozen like everyone else until resume.
+        pausedCanPress[player.buzzer] = true;
+        player.canPress = false;
+    }
+
+    players.push(player);
+    console.log(`${player.name} has joined as ${player.buzzer}${managed ? ' (managed by admin)' : ''}`);
+    return player;
 }
 
 // Update the join-buzzer route
@@ -262,18 +290,7 @@ app.post('/join-buzzer', (req, res) => {
         let requestedName = req.body.name;
 
         // Always create a new player with a unique name
-        const uniqueName = getUniquePlayerName(requestedName);
-        const buzzerId = generateBuzzerId();
-        const newPlayer = {
-            name: uniqueName,
-            buzzer: buzzerId,
-            canPress: true,
-            pressed: false,
-            score: 0
-        };
-
-        players.push(newPlayer);
-        console.log(`${uniqueName} has joined as ${buzzerId}`);
+        const { name: uniqueName, buzzer: buzzerId } = addPlayer(requestedName);
 
         res.cookie('playerId', buzzerId, {
             maxAge: 24 * 60 * 60 * 1000,
@@ -328,6 +345,37 @@ app.post('/control/*', requireAdmin);
 app.get('/controll.html', requireAdmin);
 app.get('/get-winner', requireAdmin);
 
+// Player mode: the admin adds players who have no phone and buzzes for them
+// (through the regular /buzzer-pressed route, so the same race rules apply).
+const MAX_PLAYER_NAME_LENGTH = 30;
+
+app.post('/control/players', (req, res) => {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!name || name.length > MAX_PLAYER_NAME_LENGTH) {
+        return res.status(400).json({ error: `Enter a name with 1 to ${MAX_PLAYER_NAME_LENGTH} characters.` });
+    }
+
+    const player = addPlayer(name, true);
+    broadcast({ type: 'players-updated', players });
+    res.status(201).json({ name: player.name, buzzerId: player.buzzer });
+});
+
+app.delete('/control/players/:buzzer', requireAdmin, (req, res) => {
+    const player = players.find(p => p.buzzer === req.params.buzzer && p.managed);
+    if (!player) {
+        return res.status(404).json({ error: 'This player is not managed by the admin.' });
+    }
+    if (player.pressed) {
+        // Removing them now would leave the round locked with nobody to judge.
+        return res.status(409).json({ error: `${player.name} has buzzed. Mark the answer right or wrong first.` });
+    }
+
+    players = players.filter(p => p !== player);
+    console.log(`${player.name} was removed by the admin`);
+    broadcast({ type: 'players-updated', players });
+    res.sendStatus(204);
+});
+
 // QR code for the shared player login, shown on the overview screen so
 // everyone can scan it and join before the host hits "Start Game".
 // Any authenticated session may view it (not just admins) - overview.html
@@ -359,7 +407,8 @@ function buildStatusUpdatePayload() {
             buzzer: p.buzzer,
             score: p.score,
             canPress: p.canPress,
-            pressed: p.pressed
+            pressed: p.pressed,
+            managed: p.managed
         }))
     };
 }

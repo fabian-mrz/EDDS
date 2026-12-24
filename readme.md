@@ -19,6 +19,7 @@ Sensitive data, credentials, and game logic may not be fully protected against a
 - **Buzzer system:** Real-time buzzer for players using WebSocket.
 - **Spotify integration:** Play and control music via Spotify API.
 - **Admin control panel:** Manage rounds, scores, and reveal answers.
+- **Player mode:** The host can add players without a phone on the control panel and buzz for them.
 - **Player/host separation:** Secure login system with roles.
 - **Responsive design:** Works well on desktop and mobile.
 - **Session management:** Only authenticated users can access game pages.
