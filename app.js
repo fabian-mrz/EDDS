@@ -41,6 +41,7 @@ app.use((req, res, next) => {
         '/login.html',
         '/login',
         '/auto-login',
+        '/christmas-mode', // the login page is decorated too
         '/favicon.ico'
     ];
 
@@ -117,6 +118,7 @@ let buzzerPressed = false; // Wurde ein Buzzer bereits gedrückt?
 let roundResolving = false; // Ist gerade eine Antwort (richtig/falsch) in Bearbeitung?
 let gameRunning = false; // Wurde das Spiel gestartet?
 let gamePaused = false; // Ist das Spiel pausiert?
+let christmasMode = false; // Festive theme on all pages, switched by the admin
 let pausedCanPress = null; // Snapshot of each player's canPress, taken on pause so resume can restore it
 
 // The most recently broadcast trackInfo (hidden or revealed, whichever was
@@ -345,6 +347,21 @@ app.post('/control/*', requireAdmin);
 app.get('/controll.html', requireAdmin);
 app.get('/get-winner', requireAdmin);
 
+// Christmas mode: a purely visual theme, independent of the game state (so a
+// game reset leaves it alone).
+app.get('/christmas-mode', (req, res) => {
+    res.json({ christmasMode });
+});
+
+app.post('/control/christmas', (req, res) => {
+    if (typeof req.body.enabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled must be true or false' });
+    }
+    christmasMode = req.body.enabled;
+    broadcast({ type: 'christmas-mode', christmasMode });
+    res.json({ christmasMode });
+});
+
 // Player mode: the admin adds players who have no phone and buzzes for them
 // (through the regular /buzzer-pressed route, so the same race rules apply).
 const MAX_PLAYER_NAME_LENGTH = 30;
@@ -401,6 +418,7 @@ function buildStatusUpdatePayload() {
         buzzerPressed,
         gameRunning,
         gamePaused,
+        christmasMode,
         currentTrack: latestTrackInfo,
         players: players.map(p => ({
             name: p.name,

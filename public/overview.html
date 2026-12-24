@@ -350,6 +350,8 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="/css/christmas.css">
+    <script src="/js/christmas.js"></script>
 </head>
 
 <body>
@@ -562,6 +564,7 @@
         function attachMessageHandler(socket) {
             socket.onmessage = function (event) {
             const data = JSON.parse(event.data);
+            syncChristmasMode(data);
 
             if (data.type === 'status-update') {
                 setConnected(true);

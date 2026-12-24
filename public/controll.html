@@ -462,6 +462,59 @@
             color: #444;
         }
 
+        /* Christmas mode switch */
+        .christmas-switch {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.9em 1.1em;
+            border-radius: 14px;
+            background: rgba(185, 28, 28, 0.07);
+            border: 1.5px solid rgba(185, 28, 28, 0.2);
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .christmas-switch input {
+            appearance: none;
+            position: relative;
+            flex: none;
+            width: 52px;
+            height: 30px;
+            margin: 0;
+            padding: 0;
+            border: none;
+            border-radius: 15px;
+            background: #858b91;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .christmas-switch input::before {
+            content: "";
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #fff;
+            transition: transform 0.2s;
+        }
+
+        .christmas-switch input:checked {
+            background: #b91c1c;
+        }
+
+        .christmas-switch input:checked::before {
+            transform: translateX(22px);
+        }
+
+        .christmas-switch input:focus-visible {
+            outline: 3px solid #17a2b8;
+            outline-offset: 2px;
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .managed-player .buzz {
                 transition: none;
@@ -510,6 +563,8 @@
         }
     </style>
 
+    <link rel="stylesheet" href="/css/christmas.css">
+    <script src="/js/christmas.js"></script>
 </head>
 
 <body>
@@ -578,6 +633,11 @@
             <input type="text" id="playerScore" name="playerScore">
             <button id="updateScoreButton">Update Score</button>
         </div>
+
+        <label class="christmas-switch">
+            🎄 Christmas mode
+            <input type="checkbox" role="switch" id="christmasToggle">
+        </label>
 
         <button id="resetGameButton">Reset Game</button>
     </div>
@@ -802,6 +862,30 @@
             if (player && !managedTiles.get(player.buzzer).buzz.disabled) buzzFor(player.buzzer);
         });
 
+        // --- Christmas mode switch (applies to every screen) ---
+        const christmasToggle = document.getElementById('christmasToggle');
+        const christmasIsOn = () => document.documentElement.classList.contains('christmas');
+        christmasToggle.checked = christmasIsOn();
+        document.addEventListener('christmas-mode', (event) => { christmasToggle.checked = event.detail; });
+        christmasToggle.addEventListener('change', async () => {
+            try {
+                const response = await fetch('/control/christmas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled: christmasToggle.checked })
+                });
+                if (response.redirected) { // session expired
+                    window.location.href = '/login.html';
+                    return;
+                }
+                if (!response.ok) throw new Error(`Server answered ${response.status}`);
+                syncChristmasMode(await response.json());
+            } catch (error) {
+                console.error('Error switching Christmas mode:', error);
+                christmasToggle.checked = christmasIsOn(); // show what is really active
+            }
+        });
+
         // Lightweight websocket connection just to stay in sync with game
         // state broadcast by the server - same status-update event the
         // overview/buzzer pages listen to.
@@ -837,6 +921,7 @@
 
             controlWs.onmessage = function (event) {
                 const data = JSON.parse(event.data);
+                syncChristmasMode(data);
                 syncPlayersFromEvent(data);
                 if (data.type === 'status-update') {
                     setControlConnected(true);

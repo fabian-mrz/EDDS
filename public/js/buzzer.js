@@ -30,6 +30,7 @@ ws.onerror = function () {
 
 ws.onmessage = function (event) {
     const data = JSON.parse(event.data);
+    syncChristmasMode(data);
     const buzzerButton = document.getElementById('buzzerButton');
 
     if (data.type === 'clear-session') {
