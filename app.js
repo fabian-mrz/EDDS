@@ -439,6 +439,13 @@ if (require.main === module) {
     }, 5000).unref();
 }
 
+function signalLed(result) {
+    if (require.main !== module) return;
+    const url = 'http://192.168.183.49:8082/set/0_userdata.0.Haus.LEDs.State?value=' + result;
+    require('child_process').execFile('curl', ['-fsS', '--max-time', '2', '-o', '/dev/null', url],
+        err => { if (err) console.warn('LED request failed:', err.message); });
+}
+
 app.post('/control/right', (req, res) => {
     try {
         if (roundResolving) {
@@ -449,6 +456,7 @@ app.post('/control/right', (req, res) => {
         let player = players.find(player => player.pressed === true);
         if (player) {
             roundResolving = true;
+            signalLed('correct');
             player.pressed = false; // clear immediately so a repeat click can't find this player again
             setTimeout(async () => {
                 try {
@@ -587,6 +595,7 @@ app.post('/control/wrong', (req, res) => {
         }
         let player = players.find(player => player.pressed === true);
         if (player) {
+            signalLed('wrong');
             // Only disable the player who guessed wrong
             player.canPress = false;
             player.pressed = false;
